@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Serie Velhira - Pamesa Experience</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* --- RESET & BASE --- */
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #050505; font-family: 'Montserrat', sans-serif; color: #fff; user-select: none; }
+
+        /* --- 1. CAPA VISUAL (FONDO TEXTURA/COLOR/INSPO) --- */
+        .visual-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
+            background: #000;
+        }
+        
+        .slide {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            opacity: 0; transition: opacity 1.2s ease-in-out;
+            background-size: cover; background-position: center;
+            transform: scale(1.1); /* Ligero zoom inicial */
+            pointer-events: none;
+        }
+        .slide.active { opacity: 1; transform: scale(1); transition: opacity 1.2s ease, transform 8s ease-out; }
+        
+        /* Soporte para video si la inspiración es video */
+        .slide video {
+            width: 100%; height: 100%; object-fit: cover;
+        }
+
+        /* Overlay inferior para legibilidad */
+        .visual-overlay {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 75%;
+            background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.7) 40%, transparent 100%);
+            z-index: 2; pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+
+        /* --- 2. HEADER --- */
+        .header-ui {
+            position: absolute; top: 0; left: 0; width: 100%; padding: 50px 60px; z-index: 30;
+            display: flex; justify-content: space-between; align-items: flex-start;
+            transition: transform 0.5s ease;
+        }
+
+        .btn-ui {
+            background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+            color: #fff; padding: 15px 35px; border-radius: 50px;
+            font-size: 1rem; text-transform: uppercase; letter-spacing: 2px;
+            cursor: pointer; backdrop-filter: blur(15px); display: flex; align-items: center; gap: 12px;
+            transition: all 0.3s ease;
+        }
+        .btn-ui:hover { background: #fff; color: #000; transform: translateY(-2px); }
+        .btn-ui svg { width: 20px; height: 20px; fill: currentColor; }
+
+        .btn-clean-mode { padding: 15px; border-radius: 50%; width: 50px; height: 50px; justify-content: center; }
+        
+        .brand-logo { font-size: 1.5rem; font-weight: 700; letter-spacing: 3px; opacity: 0.9; text-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+
+        /* --- 3. UI PRINCIPAL (INFERIOR) --- */
+        .main-ui {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            padding: 0 60px 50px 60px; z-index: 30;
+            display: grid; 
+            grid-template-columns: 28% 1fr 28%; /* Layout de 3 columnas */
+            gap: 50px; align-items: end;
+            transition: transform 0.5s ease, opacity 0.5s ease;
+            pointer-events: none; /* Dejar pasar toques a través de huecos */
+        }
+        .main-ui > * { pointer-events: auto; } /* Reactivar puntero en columnas */
+
+        /* COL 1: INFO SERIE */
+        .info-col h1 { font-size: 4.5rem; line-height: 0.9; margin-bottom: 15px; text-transform: uppercase; font-weight: 500; text-shadow: 0 5px 30px rgba(0,0,0,0.8); }
+        .info-col p { font-size: 1.15rem; line-height: 1.5; color: rgba(255,255,255,0.85); margin-bottom: 20px; max-width: 95%; }
+        .meta-tags { display: flex; gap: 10px; flex-wrap: wrap; }
+        .tag { padding: 6px 12px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* COL 2: COLORES (SCROLL FLUIDO TACTIL) */
+        .colors-col { display: flex; flex-direction: column; gap: 5px; width: 100%; overflow: hidden; }
+        .section-label { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 2px; opacity: 0.7; margin-left: 5px;}
+        
+        .colors-scroll-wrapper {
+            display: flex; gap: 20px; 
+            padding: 30px 10px 30px 5px; /* Padding extra para efecto zoom */
+            overflow-x: auto; 
+            
+            /* Lógica Táctil */
+            cursor: grab;
+            scroll-behavior: smooth; 
+            -webkit-overflow-scrolling: touch; 
+            overscroll-behavior-x: contain;
+            
+            mask-image: linear-gradient(to right, black 85%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+        }
+        .colors-scroll-wrapper:active { cursor: grabbing; }
+        .colors-scroll-wrapper::-webkit-scrollbar { display: none; }
+        .colors-scroll-wrapper.is-dragging { scroll-behavior: auto; }
+
+        .color-btn {
+            flex: 0 0 90px; height: 90px;
+            border-radius: 18px; border: 2px solid rgba(255,255,255,0.3);
+            cursor: pointer; position: relative; overflow: hidden; 
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            user-select: none; -webkit-user-drag: none;
+        }
+        .color-btn img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+        .color-btn span {
+            position: absolute; bottom: 0; left: 0; width: 100%; padding: 4px;
+            background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+            font-size: 0.65rem; text-align: center; text-transform: uppercase; letter-spacing: 1px;
+            pointer-events: none;
+        }
+        
+        .color-btn.active { 
+            border-color: #fff; 
+            transform: translateY(-10px) scale(1.15); 
+            box-shadow: 0 15px 30px rgba(0,0,0,0.7); 
+            z-index: 2; 
+        }
+        
+        /* COL 3: ACCIONES */
+        .actions-col { display: flex; flex-direction: column; gap: 12px; }
+        
+        .action-btn {
+            padding: 18px 25px; background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(20px);
+            border-radius: 16px; cursor: pointer; transition: all 0.3s;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .action-btn:active { transform: scale(0.98); background: #fff; color: #000; }
+        
+        .btn-ambience {
+            background: linear-gradient(135deg, #d4af37 0%, #aa8c2c 100%);
+            border: none; color: #000; 
+            box-shadow: 0 10px 30px rgba(212, 175, 55, 0.3);
+            margin-bottom: 10px;
+        }
+        .btn-ambience:hover { transform: translateY(-3px); box-shadow: 0 15px 40px rgba(212, 175, 55, 0.5); }
+        .btn-ambience .btn-title { font-weight: 800; letter-spacing: 1px; }
+        .btn-ambience svg { fill: #000; }
+
+        .btn-text { display: flex; flex-direction: column; }
+        .btn-title { font-size: 1.05rem; font-weight: 600; letter-spacing: 1px; }
+        .btn-sub { font-size: 0.7rem; opacity: 0.7; font-weight: 300; margin-top: 3px; }
+
+        /* --- 4. CINEMA MODE (GALERÍA AMBIENTES) --- */
+        .cinema-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 200;
+            opacity: 0; pointer-events: none; transform: scale(1.1);
+            transition: all 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+            display: flex; flex-direction: column;
+        }
+        .cinema-overlay.open { opacity: 1; pointer-events: auto; transform: scale(1); }
+
+        .cinema-viewer { flex: 1; position: relative; width: 100%; overflow: hidden; }
+        .cinema-image {
+            width: 100%; height: 100%; background-size: cover; background-position: center;
+            opacity: 0; transition: opacity 0.5s ease; position: absolute; top: 0; left: 0;
+        }
+        .cinema-image.active { opacity: 1; }
+
+        .cinema-strip {
+            height: 140px; background: rgba(10,10,10,0.95);
+            display: flex; align-items: center; gap: 15px; padding: 0 40px;
+            overflow-x: auto; border-top: 1px solid rgba(255,255,255,0.1);
+        }
+        .strip-thumb {
+            width: 160px; height: 90px; border-radius: 8px; 
+            background-size: cover; background-position: center;
+            opacity: 0.5; transition: all 0.3s; cursor: pointer; border: 2px solid transparent;
+            flex-shrink: 0;
+        }
+        .strip-thumb.active { opacity: 1; border-color: #d4af37; transform: scale(1.05); }
+
+        .btn-close-cinema {
+            position: absolute; top: 40px; right: 40px; z-index: 210;
+            background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.3);
+            color: #fff; width: 60px; height: 60px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+        }
+        .btn-close-cinema:hover { background: #fff; color: #000; }
+
+        /* --- MODALES --- */
+        .modal-overlay {
+            position: fixed; top: 0; right: -100%; width: 50vw; height: 100%;
+            background: rgba(15, 15, 15, 0.98); z-index: 100;
+            border-left: 1px solid rgba(255,255,255,0.1);
+            transition: right 0.5s cubic-bezier(0.2, 1, 0.3, 1);
+            padding: 60px 80px; overflow-y: auto;
+            box-shadow: -50px 0 100px rgba(0,0,0,0.9);
+        }
+        .modal-overlay.open { right: 0; }
+        
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 50px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 20px; }
+        .modal-title { font-size: 2rem; text-transform: uppercase; letter-spacing: 3px; font-weight: 300; }
+        .close-modal { background: none; border: none; color: #fff; font-size: 2.5rem; cursor: pointer; }
+
+        /* CROQUIS VISUALES MEJORADOS */
+        .croquis-wrapper { display: flex; align-items: flex-end; gap: 40px; margin-bottom: 40px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .croquis-item { display: flex; flex-direction: column; align-items: center; gap: 15px; cursor: pointer; transition: transform 0.3s; }
+        .croquis-item:active { transform: scale(0.95); }
+        .shape { border: 2px solid rgba(255,255,255,0.6); background: rgba(255,255,255,0.05); display: flex; justify-content: center; align-items: center; font-size: 0.9rem; position: relative; }
+        /* Cota decorativa */
+        .shape::after { content: ''; position: absolute; bottom: -8px; right: -8px; width: 10px; height: 10px; border-bottom: 1px solid #fff; border-right: 1px solid #fff; }
+        
+        .tech-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+        
+        /* Tabla de Acabados */
+        .finishes-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .finishes-table th { text-align: left; padding: 15px; border-bottom: 1px solid rgba(255,255,255,0.3); font-size: 0.8rem; color: rgba(255,255,255,0.6); }
+        .finishes-table td { padding: 20px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 1.1rem; }
+        .finishes-table tr:last-child td { border-bottom: none; }
+        .check-icon { color: #d4af37; margin-right: 10px; }
+
+        /* Packing Row */
+        .packing-row { display: flex; justify-content: space-between; padding: 15px 0; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 0.9rem; }
+
+        /* --- UI HIDDEN --- */
+        body.ui-hidden .header-ui { transform: translateY(-150%); }
+        body.ui-hidden .main-ui { transform: translateY(150%); opacity: 0; }
+        body.ui-hidden .visual-overlay { opacity: 0; }
+        
+        .ui-restore-btn {
+            position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%) translateY(100px);
+            background: rgba(0,0,0,0.6); color: #fff; padding: 15px 40px; border-radius: 30px;
+            border: 1px solid rgba(255,255,255,0.3); cursor: pointer; z-index: 40; backdrop-filter: blur(10px);
+            opacity: 0; transition: all 0.5s ease; font-family: 'Montserrat'; letter-spacing: 2px;
+        }
+        body.ui-hidden .ui-restore-btn { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    </style>
+</head>
+<body>
+
+    <!-- FONDO -->
+    <div class="visual-layer" id="backgroundContainer"></div>
+    <div class="visual-overlay"></div>
+
+    <button class="ui-restore-btn" onclick="toggleUI()">MOSTRAR INFORMACIÓN</button>
+
+    <!-- HEADER -->
+    <div class="header-ui">
+        <div style="display:flex; gap: 15px;">
+            <button class="btn-ui" onclick="goBack()">
+                <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg> VOLVER
+            </button>
+            <button class="btn-ui btn-clean-mode" onclick="toggleUI()" title="Ocultar info">
+                <svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+            </button>
+        </div>
+        <div class="brand-logo" id="collectionLogo">COLECCIÓN</div>
+    </div>
+
+    <!-- MAIN UI -->
+    <div class="main-ui">
+        <!-- Col 1 -->
+        <div class="info-col">
+            <h1 id="serieTitle">CARGANDO…</h1>
+            <p id="serieDesc">Cargando información de la serie…</p>
+            <div class="meta-tags" id="metaTags"></div>
+        </div>
+
+        <!-- Col 2: Colors Scroll -->
+        <div class="colors-col">
+            <div class="section-label">GAMA CROMÁTICA (Toca para ver textura)</div>
+            <div class="colors-scroll-wrapper" id="colorList">
+                <!-- Se llena via JS -->
+            </div>
+        </div>
+
+        <!-- Col 3: Acciones -->
+        <div class="actions-col">
+            <div class="section-label">EXPLORAR</div>
+            <div class="action-btn btn-ambience" onclick="openCinemaMode()">
+                <div class="btn-text">
+                    <span class="btn-title">VER AMBIENTES</span>
+                    <span class="btn-sub">Galería de inspiración real</span>
+                </div>
+                <svg width="24" height="24" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+            </div>
+            <div class="action-btn" onclick="toggleModal('modalFormats')">
+                <div class="btn-text">
+                    <span class="btn-title">FORMATOS</span>
+                    <span class="btn-sub" id="formatsSummary">—</span>
+                </div>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="white"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>
+            </div>
+            <div class="action-btn" onclick="toggleModal('modalTech')">
+                <div class="btn-text">
+                    <span class="btn-title">ACABADOS Y TÉCNICO</span>
+                    <span class="btn-sub" id="techSummary">—</span>
+                </div>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="white"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- CINEMA OVERLAY -->
+    <div class="cinema-overlay" id="cinemaOverlay">
+        <button class="btn-close-cinema" onclick="closeCinemaMode()">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="white"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+        <div class="cinema-viewer" id="cinemaViewer"></div>
+        <div class="cinema-strip" id="cinemaStrip"></div>
+    </div>
+
+    <!-- MODAL FORMATOS (VELHIRA) -->
+    <div class="modal-overlay" id="modalFormats">
+        <div class="modal-header">
+            <div class="modal-title" id="modalFormatsTitle">FORMATOS</div>
+            <button class="close-modal" onclick="toggleModal('modalFormats')">&times;</button>
+        </div>
+        
+        <p style="opacity: 0.7; margin-bottom: 30px;">Representación visual a escala aproximada (cm).</p>
+
+        <div class="croquis-wrapper" id="formatsWrapper"></div>
+    </div>
+
+    <!-- MODAL TÉCNICO (ACABADOS) -->
+    <div class="modal-overlay" id="modalTech">
+        <div class="modal-header">
+            <div class="modal-title">ACABADOS Y DATOS</div>
+            <button class="close-modal" onclick="toggleModal('modalTech')">&times;</button>
+        </div>
+        
+        <h3 style="color: #d4af37; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 10px;">ACABADOS DISPONIBLES</h3>
+        <table class="finishes-table">
+            <thead>
+                <tr>
+                    <th>ACABADO</th>
+                    <th>ANTIDESLIZAMIENTO (DIN)</th>
+                    <th>CLASE (CTE)</th>
+                </tr>
+            </thead>
+            <tbody id="finishesBody"></tbody>
+        </table>
+
+        <div class="tech-grid" style="margin-top: 40px;">
+            <div class="packing-list" style="grid-column: 1/-1;">
+                <h3 style="margin: 20px 0 10px 0; opacity: 0.7; border-bottom: 1px solid #fff; padding-bottom: 10px;">PACKING (Ejemplo)</h3>
+                <div class="packing-row"><span>60x120</span><span>2 pz</span><span>1.44 m²</span></div>
+                <div class="packing-row"><span>120x120</span><span>1 pz</span><span>1.44 m²</span></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+/* =========================================================
+   SERIE TEMPLATE — carga dinámica desde CSV (sin tocar diseño)
+   URL esperada:
+     serie.html?serie=CROWN&coleccion=POLISHED
+   Archivos:
+     - data/catalogo.csv (intocable, delimitador ;)
+     - data/ambientes.csv (opcional, delimitador ;)
+========================================================= */
+
+const CSV_PATH = 'data/catalogo.csv';
+const AMBIENTES_PATH = 'data/ambientes.csv'; // opcional
+
+const qs = new URLSearchParams(window.location.search);
+const serieParam = (qs.get('serie') || '').trim();
+const coleccionParam = (qs.get('coleccion') || '').trim();
+
+function normalizeKey(v) {
+  return String(v ?? '').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+}
+
+function parseCSV(text, delimiter = ';') {
+  // Parser robusto para ; con comillas y CRLF
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // BOM
+  const rows = [];
+  let i = 0, field = '', row = [];
+  let inQuotes = false;
+
+  const pushField = () => { row.push(field); field = ''; };
+  const pushRow = () => { rows.push(row); row = []; };
+
+  while (i < text.length) {
+    const c = text[i];
+
+    if (inQuotes) {
+      if (c === '"') {
+        const next = text[i + 1];
+        if (next === '"') { field += '"'; i += 2; continue; }
+        inQuotes = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+
+    if (c === '"') { inQuotes = true; i++; continue; }
+    if (c === delimiter) { pushField(); i++; continue; }
+
+    if (c === '\n' || c === '\r') {
+      pushField(); pushRow();
+      if (c === '\r' && text[i + 1] === '\n') i += 2; else i++;
+      continue;
+    }
+
+    field += c; i++;
+  }
+  pushField();
+  if (row.length > 1 || (row[0] ?? '') !== '') pushRow();
+
+  const headers = (rows.shift() || []).map(h => String(h).trim());
+  return rows.map(r => {
+    const obj = {};
+    headers.forEach((h, idx) => obj[h] = (r[idx] ?? '').trim());
+    return obj;
+  });
+}
+
+async function loadCSV(path) {
+  const res = await fetch(path, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`No se pudo cargar ${path} (HTTP ${res.status})`);
+  return await res.text();
+}
+
+function setText(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = value ?? '';
+}
+
+function setHTML(id, html) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = html ?? '';
+}
+
+function pickSerieDesc(row) {
+  return (
+    row['Desc._Serie_promo'] ||
+    row['Desc._Familia_web'] ||
+    row['Desc._Familia'] ||
+    row['Efecto_web'] ||
+    ''
+  ).trim();
+}
+
+function parseMedida(medidaRaw) {
+  // soporta "60x120", "60X120", "60 x 120"
+  const m = String(medidaRaw ?? '').toUpperCase().replace(/\s+/g, '');
+  const nums = m.match(/\d+/g);
+  if (!nums || nums.length < 2) return null;
+  const w = parseInt(nums[0], 10);
+  const h = parseInt(nums[1], 10);
+  if (!Number.isFinite(w) || !Number.isFinite(h)) return null;
+  return { label: `${w}x${h}`, w, h };
+}
+
+function unique(arr) {
+  return Array.from(new Set(arr.filter(Boolean)));
+}
+
+/* =========================================================
+   DOM refs
+========================================================= */
+const bgContainer = document.getElementById('backgroundContainer');
+const colorList = document.getElementById('colorList');
+
+let colors = [];
+let ambienceImages = [];
+let inspoImage = '';
+const inspoFallback = 'https://images.unsplash.com/photo-1557683316-973673baf926?q=80&w=2000&auto=format&fit=crop';
+
+/* =========================================================
+   Background / textures
+========================================================= */
+function loadInspiration() {
+  // desactiva botones
+  document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+
+  const slide = document.createElement('div');
+  slide.className = 'slide';
+
+  const imgToLoad = inspoImage || inspoFallback;
+
+  slide.style.backgroundImage = `url('${imgToLoad}')`;
+
+  // test (si falla usa fallback)
+  const imgTester = new Image();
+  imgTester.onload = function() { slide.style.backgroundImage = `url('${imgToLoad}')`; };
+  imgTester.onerror = function() { slide.style.backgroundImage = `url('${inspoFallback}')`; };
+  imgTester.src = imgToLoad;
+
+  bgContainer.appendChild(slide);
+  void slide.offsetWidth;
+  slide.classList.add('active');
+
+  // limpieza slides antiguas
+  setTimeout(() => { while (bgContainer.children.length > 1) bgContainer.removeChild(bgContainer.firstChild); }, 1200);
+}
+
+function changeTexture(colorObj) {
+  document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+  const activeBtn = Array.from(colorList.children).find(b => (b.innerText || '').includes(colorObj.name));
+  if (activeBtn) activeBtn.classList.add('active');
+
+  const slide = document.createElement('div');
+  slide.className = 'slide';
+  slide.style.backgroundImage = `url('${colorObj.texture}')`;
+  bgContainer.appendChild(slide);
+
+  void slide.offsetWidth;
+  slide.classList.add('active');
+
+  setTimeout(() => {
+    if (bgContainer.children.length > 1) bgContainer.firstChild.remove();
+  }, 1000);
+}
+
+/* =========================================================
+   Cinema mode (ambientes)
+========================================================= */
+function openCinemaMode() {
+  const overlay = document.getElementById('cinemaOverlay');
+  const viewer = document.getElementById('cinemaViewer');
+  const strip = document.getElementById('cinemaStrip');
+
+  viewer.innerHTML = '';
+  strip.innerHTML = '';
+
+  if (!ambienceImages.length) {
+    viewer.innerHTML = `
+      <div style="color:#fff; opacity:.85; font-size:18px; padding:40px; text-align:center;">
+        No hay ambientes disponibles para esta serie todavía.
+      </div>`;
+    overlay.classList.add('open');
+    return;
+  }
+
+  ambienceImages.forEach((imgSrc, index) => {
+    const largeImg = document.createElement('img');
+    largeImg.src = imgSrc;
+    largeImg.alt = 'Ambiente';
+    largeImg.className = 'cinema-image';
+    if (index === 0) largeImg.classList.add('active');
+    viewer.appendChild(largeImg);
+
+    const thumb = document.createElement('img');
+    thumb.src = imgSrc;
+    thumb.alt = 'Miniatura';
+    thumb.className = 'cinema-thumb';
+    if (index === 0) thumb.classList.add('active');
+    thumb.addEventListener('click', () => switchCinemaImage(index));
+    strip.appendChild(thumb);
+  });
+
+  overlay.classList.add('open');
+}
+
+function switchCinemaImage(index) {
+  const viewerImgs = document.querySelectorAll('.cinema-image');
+  const thumbs = document.querySelectorAll('.cinema-thumb');
+
+  viewerImgs.forEach(img => img.classList.remove('active'));
+  thumbs.forEach(t => t.classList.remove('active'));
+
+  if (viewerImgs[index]) viewerImgs[index].classList.add('active');
+  if (thumbs[index]) thumbs[index].classList.add('active');
+
+  // auto-scroll thumbs
+  const strip = document.getElementById('cinemaStrip');
+  const activeThumb = thumbs[index];
+  if (strip && activeThumb) {
+    const left = activeThumb.offsetLeft - strip.clientWidth / 2 + activeThumb.clientWidth / 2;
+    strip.scrollTo({ left, behavior: 'smooth' });
+  }
+}
+
+function closeCinemaMode() {
+  document.getElementById('cinemaOverlay').classList.remove('open');
+}
+
+/* =========================================================
+   UI helpers
+========================================================= */
+function toggleUI() { document.body.classList.toggle('ui-hidden'); }
+
+function toggleModal(id) {
+  document.querySelectorAll('.modal-overlay').forEach(m => { if (m.id !== id) m.classList.remove('open'); });
+  document.getElementById(id).classList.toggle('open');
+}
+
+/* =========================================================
+   Navigation back (según coleccion)
+========================================================= */
+function getSeriesListPageFromColeccion(coleccion) {
+  const k = normalizeKey(coleccion);
+  const map = {
+    'TECH': 'series_tech.html',
+    'POLISHED': 'series_polished.html',
+    'SOLID': 'series_solid.html',
+    'WOODS': 'series_woods.html',
+    'WHITEBODY': 'series_white_body.html',
+    'PORCELAINGLASS': 'series_porcelainglass.html'
+  };
+  return map[k] || '';
+}
+
+function goBack() {
+  document.body.style.opacity = 0;
+  setTimeout(() => {
+    const target = getSeriesListPageFromColeccion(coleccionParam) || '';
+    if (target) window.location.href = target;
+    else window.history.back();
+  }, 500);
+}
+
+/* =========================================================
+   Render helpers (colors, tags, formatos, técnico)
+========================================================= */
+function renderMetaTags(finishes) {
+  const tagsEl = document.getElementById('metaTags');
+  if (!tagsEl) return;
+  tagsEl.innerHTML = '';
+  finishes.forEach(f => {
+    const s = document.createElement('span');
+    s.className = 'tag';
+    s.textContent = f;
+    tagsEl.appendChild(s);
+  });
+}
+
+function renderColors(colorsArr) {
+  colorList.innerHTML = '';
+  colorsArr.forEach((color, index) => {
+    const btn = document.createElement('div');
+    btn.className = 'color-btn';
+    btn.dataset.index = index;
+    btn.innerHTML = `<img src="${color.texture}" alt="${color.name}"><span>${color.name}</span>`;
+    colorList.appendChild(btn);
+  });
+
+  // --- Drag scroll / tap behavior (igual que tu original) ---
+  let isDown = false;
+  let startX;
+  let scrollLeft;
+  let isDragging = false;
+
+  colorList.addEventListener('mousedown', (e) => {
+    isDown = true; isDragging = false;
+    colorList.classList.add('is-dragging');
+    startX = e.pageX - colorList.offsetLeft;
+    scrollLeft = colorList.scrollLeft;
+  });
+  colorList.addEventListener('mouseleave', () => { isDown = false; colorList.classList.remove('is-dragging'); });
+  colorList.addEventListener('mouseup', (e) => {
+    isDown = false;
+    setTimeout(() => colorList.classList.remove('is-dragging'), 50);
+
+    if (!isDragging) {
+      const btn = e.target.closest('.color-btn');
+      if (btn) {
+        const idx = parseInt(btn.dataset.index, 10);
+        if (!Number.isNaN(idx) && colorsArr[idx]) changeTexture(colorsArr[idx]);
+      }
+    }
+  });
+  colorList.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    e.preventDefault();
+    isDragging = true;
+    const x = e.pageX - colorList.offsetLeft;
+    const walk = (x - startX) * 1.3;
+    colorList.scrollLeft = scrollLeft - walk;
+  });
+
+  // Touch
+  colorList.addEventListener('touchstart', (e) => {
+    isDown = true; isDragging = false;
+    startX = e.touches[0].pageX - colorList.offsetLeft;
+    scrollLeft = colorList.scrollLeft;
+  }, { passive: true });
+
+  colorList.addEventListener('touchmove', (e) => {
+    if (!isDown) return;
+    isDragging = true;
+    const x = e.touches[0].pageX - colorList.offsetLeft;
+    const walk = (x - startX) * 1.3;
+    colorList.scrollLeft = scrollLeft - walk;
+  }, { passive: true });
+
+  colorList.addEventListener('touchend', (e) => {
+    isDown = false;
+    if (!isDragging) {
+      const target = e.target.closest ? e.target.closest('.color-btn') : null;
+      if (target) {
+        const idx = parseInt(target.dataset.index, 10);
+        if (!Number.isNaN(idx) && colorsArr[idx]) changeTexture(colorsArr[idx]);
+      }
+    }
+  }, { passive: true });
+
+  // Selección inicial
+  if (colorsArr[0]) {
+    changeTexture(colorsArr[0]);
+  } else {
+    loadInspiration();
+  }
+}
+
+function renderFormatos(medidas) {
+  const wrap = document.getElementById('formatsWrapper');
+  const title = document.getElementById('modalFormatsTitle');
+  if (!wrap) return;
+
+  wrap.innerHTML = '';
+
+  if (title && serieParam) title.textContent = `FORMATOS ${serieParam}`;
+
+  // Escala: max dimension -> 180px (como tu ejemplo)
+  const maxCm = Math.max(...medidas.map(m => Math.max(m.w, m.h)), 120);
+  const maxPx = 180;
+  const scale = maxPx / maxCm;
+
+  medidas.forEach(m => {
+    const item = document.createElement('div');
+    item.className = 'croquis-item';
+
+    const shape = document.createElement('div');
+    shape.className = 'shape';
+    shape.style.width = `${Math.max(60, Math.round(m.w * scale))}px`;
+    shape.style.height = `${Math.max(60, Math.round(m.h * scale))}px`;
+    shape.textContent = m.label;
+
+    item.appendChild(shape);
+    wrap.appendChild(item);
+  });
+
+  // Resumen en botón
+  const summary = document.getElementById('formatsSummary');
+  if (summary) summary.textContent = medidas.map(m => m.label).slice(0, 4).join(', ') + (medidas.length > 4 ? '…' : '');
+}
+
+function renderAcabados(finishes) {
+  const tbody = document.getElementById('finishesBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  finishes.forEach(f => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${f}</strong></td>
+      <td>—</td>
+      <td>—</td>`;
+    tbody.appendChild(tr);
+  });
+
+  const techSummary = document.getElementById('techSummary');
+  if (techSummary) techSummary.textContent = finishes.slice(0, 3).join(', ') + (finishes.length > 3 ? '…' : '');
+}
+
+/* =========================================================
+   Init: cargar CSV y pintar
+========================================================= */
+async function init() {
+  // defaults UI
+  setText('serieTitle', serieParam ? serieParam.toUpperCase() : 'SERIE');
+  setText('serieDesc', 'Cargando información de la serie…');
+
+  // set collection logo (param o luego del CSV)
+  const logoEl = document.getElementById('collectionLogo');
+  if (logoEl) logoEl.textContent = (coleccionParam || 'COLECCIÓN');
+
+  if (!serieParam) {
+    setText('serieDesc', 'Falta el parámetro ?serie= en la URL.');
+    loadInspiration();
+    return;
+  }
+
+  try {
+    const raw = await loadCSV(CSV_PATH);
+    const rows = parseCSV(raw, ';');
+
+    const serieKey = normalizeKey(serieParam);
+    const colKey = coleccionParam ? normalizeKey(coleccionParam) : '';
+
+    const inSerie = rows.filter(r => {
+      const okSerie = normalizeKey(r['Serie_web']) === serieKey;
+      if (!okSerie) return false;
+      if (!colKey) return true;
+      return normalizeKey(r['Coleccion_web']) === colKey;
+    });
+
+    if (!inSerie.length) {
+      setText('serieDesc', 'No se ha encontrado esta serie en el catálogo.');
+      loadInspiration();
+      return;
+    }
+
+    // si no había coleccionParam, la deducimos
+    if (logoEl && !coleccionParam) {
+      logoEl.textContent = inSerie[0]['Coleccion_web'] || 'COLECCIÓN';
+    }
+
+    // texto
+    setText('serieTitle', (inSerie[0]['Serie_web'] || serieParam).toUpperCase());
+    setText('serieDesc', pickSerieDesc(inSerie[0]) || '—');
+
+    // acabados (tags + modal tecnico)
+    const finishes = unique(inSerie.map(r => (r['Acabado_pieza_web'] || '').toUpperCase()));
+    renderMetaTags(finishes);
+    renderAcabados(finishes);
+
+    // colores (Color_ok) -> textura = URL_imagen_PIM
+    const colorMap = new Map();
+    for (const r of inSerie) {
+      const cname = (r['Color_ok'] || r['Color'] || '').trim();
+      const tex = (r['URL_imagen_PIM'] || '').trim();
+      if (!cname || !tex) continue;
+      if (!colorMap.has(cname)) colorMap.set(cname, tex);
+    }
+
+    // fallback: si no hay Color_ok, usa primeras texturas como "TEXTURA 01.."
+    if (colorMap.size === 0) {
+      let n = 0;
+      for (const r of inSerie) {
+        const tex = (r['URL_imagen_PIM'] || '').trim();
+        if (!tex) continue;
+        n++;
+        colorMap.set(`TEXTURA ${String(n).padStart(2,'0')}`, tex);
+        if (n >= 10) break;
+      }
+    }
+
+    colors = Array.from(colorMap.entries()).map(([name, texture]) => ({ name: name.toUpperCase(), texture }));
+
+    // Imagen inicial (inspo) = primera textura
+    inspoImage = (colors[0]?.texture || '').trim();
+
+    // formatos
+    const medidas = unique(inSerie.map(r => r['Medida']))
+      .map(parseMedida)
+      .filter(Boolean);
+
+    if (medidas.length) renderFormatos(medidas);
+
+    // Render colores (y fondo)
+    renderColors(colors);
+
+    // Ambientes (opcional)
+    try {
+      const rawA = await loadCSV(AMBIENTES_PATH);
+      const amb = parseCSV(rawA, ';');
+      const ambForSerie = amb
+        .filter(r => normalizeKey(r['Serie_web']) === serieKey)
+        .sort((a,b) => (parseInt(a['orden']||'0',10) - parseInt(b['orden']||'0',10)));
+
+      ambienceImages = ambForSerie.map(r => (r['img'] || '').trim()).filter(Boolean);
+    } catch (_) {
+      // si no existe, no pasa nada
+      ambienceImages = [];
+    }
+
+  } catch (err) {
+    console.error(err);
+    setText('serieDesc', 'Error cargando datos. Revisa la ruta del CSV y que estés en GitHub Pages.');
+    loadInspiration();
+  }
+}
+
+// --- INICIO ---
+window.addEventListener('load', init);
+
+// Reset Timer (igual que tu original)
+let idleTimer;
+function resetTimer() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => window.location.href = 'index.html', 180000);
+}
+['touchstart', 'click', 'scroll', 'mousemove'].forEach(evt => document.addEventListener(evt, resetTimer));
+resetTimer();
+
+</script>
+</body>
+</html>
