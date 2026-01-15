@@ -1,0 +1,9 @@
+﻿Coleccion_web;Serie_web;Subtitulo;Descripcion;Orden
+SOLID;PAMSTONE;La fuerza de la piedra convertida en calma.;Inspirada en la piedra Burlington del Lake District británico, reinterpretando su resistencia y riqueza textural en superficies de gran carácter.;1
+POLISHED;NAMIBIA;PAMESA EXPERIENCE;Piedra elegante con matices naturales y profundidad crom√°tica.;2
+;;;;
+# INSTRUCCIONES DE RELLENO (no borres la cabecera; puedes borrar estos ejemplos si quieres);;;
+# - Una fila por SERIE (Serie_web) y COLECCI√ìN (Coleccion_web).;;;;
+# - Subtitulo: texto corto tipo ‚Äúmarca‚Äù (puede ser siempre el mismo).;;;;
+# - Descripcion: texto editorial largo (puede incluir comas; evita saltos de l√≠nea).;;;
+# - Orden: n√∫mero (opcional) para controlar el orden si alg√∫n d√≠a lo necesitas.;;;;

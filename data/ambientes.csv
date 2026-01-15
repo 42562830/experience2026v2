@@ -1,0 +1,12 @@
+﻿Serie_web;img;orden;tipo;texto
+PAMSTONE;images/ambientes/pamstone/01.jpg;1;Salón;Salón luminoso con veta suave.
+PAMSTONE;images/ambientes/pamstone/02.jpg;2;Salón;Salón luminoso con veta suave.
+PAMSTONE;images/ambientes/pamstone/03.jpg;3;Baño;Baño boutique con luz c√°lida.
+PAMSTONE;images/ambientes/pamstone/04.jpg;4;Baño;Baño boutique con luz c√°lida.
+;;;;
+;;;;
+# INSTRUCCIONES DE RELLENO;;;;
+# - Varias filas por SERIE (Serie_web), una por ambiente.;;;;
+# - img: ruta local (recomendado) o URL;;;;
+# - orden: n√∫mero para el orden de aparici√≥n;;;;
+# - tipo/texto: opcional (puedes dejarlos vac√≠os);;;;
