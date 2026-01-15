@@ -1,24 +1,12 @@
 // js/page-serie.js
-// Cerámica Experience 2026 — serie.html (plantilla única)
-//
-// Implementa:
-// - Selector de modelo (Nombre)
-// - Colores por modelo (Imagen_web + etiqueta Color_ok)
-// - Formatos ordenados por area (cuadrados primero, luego rectangulares; ambos de mayor a menor)
-// - Packing por Nombre+Medida (deduplicado)
-// - Lectura opcional de:
-//    * data/series_textos.csv  (Coleccion_web, Serie_web, Subtitulo, Descripcion)
-//    * data/series_hero.csv    (Serie_web, Tipo, Src, Poster, Autoplay, Loop, Muted)
-//    * data/ambientes.csv      (Serie_web, img, orden, [tipo], [texto])
-//
-// Requisitos:
-// - data/catalogo.csv disponible (CSV general; separador ';')
-// - serie.html debe tener los IDs: collectionLogo, serieTitle, serieDesc, metaTags, colorList,
-//   formatsSummary, modalFormatsTitle, formatsWrapper, finishesBody, techSummary,
-//   cinemaOverlay, cinemaStrip, cinemaViewer, backgroundContainer, modalFormats, modalTech
-//
-// Nota importante:
-// - Si tu serie.html tenía un <script> inline anterior, comenta/elimina ese script y deja este como fuente de verdad.
+// Header behavior (kiosco):
+// - Si hay hero video (series_hero.csv: Tipo=video y Src), se reproduce al entrar.
+// - 1 segundo antes de terminar: funde a la primera textura para evitar loop raro.
+// - Luego: slideshow de texturas cada 5s con crossfade suave + zoom.
+// - Al completar el ciclo de texturas: vuelve a reproducirse el video hero y repite.
+// - Si el usuario toca una miniatura (color): se bloquea (sin rotación) hasta recargar.
+// - CSV opcionales: lectura robusta (UTF-8 / Windows-1252 / ISO-8859-1 / IBM850) para acentos.
+// - Cinema Mode (VER AMBIENTES): muestra SOLO ambientes.csv (no muestra hero) + muestra tipo/texto.
 
 (function () {
   // ---------- Utils ----------
@@ -31,10 +19,26 @@
       .replace(/[\s\-_]+/g, "");
   }
 
+  function isHttpUrl(s) {
+    return /^https?:\/\//i.test(String(s || "").trim());
+  }
+
+  function normalizeAssetPath(p) {
+    let s = String(p || "").trim();
+    if (!s) return "";
+    if (isHttpUrl(s)) return s;
+
+    s = s.replace(/\\/g, "/");
+    s = s.replace(/^\.\/+/, "");
+    s = s.replace(/^\/+/, "");
+    s = s.replace(/^experience2026\//i, "");
+
+    return s;
+  }
+
   function toNumber(v) {
     const s = String(v ?? "").trim();
     if (!s) return NaN;
-    // Soporta "1,44" y "1.44"
     const n = parseFloat(s.replace(",", "."));
     return Number.isFinite(n) ? n : NaN;
   }
@@ -47,7 +51,6 @@
   }
 
   function parseCSV(text, delimiter = ";") {
-    // Parser robusto (comillas, CRLF, BOM)
     if (!text) return [];
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
 
@@ -71,7 +74,6 @@
       }
 
       if (c === '"') { inQuotes = true; i++; continue; }
-
       if (c === delimiter) { pushField(); i++; continue; }
 
       if (c === "\n" || c === "\r") {
@@ -91,7 +93,6 @@
     const headers = [];
     const seen = new Map();
 
-    // Desambiguar cabeceras repetidas o vacías, sin tocar el CSV
     for (const h0 of headersRaw) {
       const h = String(h0 ?? "").trim();
       const key = h || "__EMPTY__";
@@ -107,27 +108,59 @@
     });
   }
 
+  // ✅ Lectura robusta de CSV para acentos (incluye IBM850, típico de CSV de Excel)
+  async function fetchTextWithEncodingFallback(path) {
+    const res = await fetch(path, { cache: "no-store" });
+    if (!res.ok) throw new Error(`No se pudo cargar ${path} (HTTP ${res.status})`);
+
+    const buf = await res.arrayBuffer();
+
+    const score = (t) => {
+      const s = String(t || "");
+      const repl = (s.match(/�/g) || []).length * 20;
+      const moj1 = (s.match(/[ÃÂ]/g) || []).length * 4;
+      const pm = (s.match(/±/g) || []).length * 6;
+      return repl + moj1 + pm;
+    };
+
+    const encodings = [
+      "utf-8",
+      "utf-8-sig",
+      "windows-1252",
+      "iso-8859-1",
+      "ibm850",
+      "macintosh",
+    ];
+
+    let bestText = "";
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (const enc of encodings) {
+      try {
+        const txt = new TextDecoder(enc, { fatal: false }).decode(buf);
+        const sc = score(txt);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestText = txt;
+        }
+      } catch (_) {}
+    }
+
+    if (bestText.charCodeAt(0) === 0xFEFF) bestText = bestText.slice(1);
+    return bestText;
+  }
+
   async function fetchCSVOptional(path) {
     try {
-      const res = await fetch(path, { cache: "no-store" });
-      if (!res.ok) return [];
-      const txt = await res.text();
+      const txt = await fetchTextWithEncodingFallback(path);
       return parseCSV(txt, ";");
-    } catch (e) {
+    } catch (_) {
       return [];
     }
   }
 
   function uniq(arr) {
     return Array.from(new Set(arr.filter(v => String(v || "").trim() !== "")));
-  }
-
-  function pickFirstNonEmpty(row, keys) {
-    for (const k of keys) {
-      const v = String(row?.[k] ?? "").trim();
-      if (v) return v;
-    }
-    return "";
   }
 
   function byNumericFieldDesc(fieldName) {
@@ -145,13 +178,19 @@
     if (el) el.textContent = text ?? "";
   }
 
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
   // ---------- URL params ----------
   const params = new URLSearchParams(window.location.search);
-  const serieParamRaw = params.get("serie") || "";
-  const coleccionParamRaw = params.get("coleccion") || "";
-
-  const serieParam = String(serieParamRaw).trim();
-  const coleccionParam = String(coleccionParamRaw).trim();
+  const serieParam = String(params.get("serie") || "").trim();
+  const coleccionParam = String(params.get("coleccion") || "").trim();
 
   // ---------- DOM handles ----------
   const bgContainer = $("backgroundContainer");
@@ -167,14 +206,11 @@
   const finishesBody = $("finishesBody");
   const techSummary = $("techSummary");
 
-  const modalFormats = $("modalFormats");
-  const modalTech = $("modalTech");
-
   const cinemaOverlay = $("cinemaOverlay");
   const cinemaStrip = $("cinemaStrip");
   const cinemaViewer = $("cinemaViewer");
 
-  // ---------- Global UI helpers (usados por onclick en HTML) ----------
+  // ---------- Global UI helpers (onclick en HTML) ----------
   const collectionToPage = {
     TECH: "series_tech.html",
     POLISHED: "series_polished.html",
@@ -206,7 +242,9 @@
     el.classList.toggle("open");
   };
 
+  // Al abrir, reconstruimos la galería de ambientes (para asegurar que salga lo correcto)
   globalThis.openCinemaMode = function openCinemaMode() {
+    renderCinemaAmbientes();
     if (!cinemaOverlay) return;
     cinemaOverlay.classList.add("open");
   };
@@ -214,27 +252,200 @@
   globalThis.closeCinemaMode = function closeCinemaMode() {
     if (!cinemaOverlay) return;
     cinemaOverlay.classList.remove("open");
-    if (cinemaViewer) cinemaViewer.innerHTML = "";
   };
 
-  // ---------- Rendering: background slides ----------
+  // ---------- HEADER CONTROLLER (video + slideshow + lock) ----------
+  const SLIDESHOW_MS = 5000;
+  const FADE_MS = 1200;
+  const ZOOM_TARGET = 1.12;
+
+  let heroEntry = null;
+  let ambienceEntries = [];
+
+  let heroVideoEl = null;
+  let heroVideoCrossfaded = false;
+  let heroVideoFinished = false;
+
+  let slideshowTimer = null;
+  let slideshowLocked = false;
+  let slideshowImages = [];
+  let slideshowIndex = 0;
+
+  function stopSlideshow() {
+    if (slideshowTimer) {
+      clearInterval(slideshowTimer);
+      slideshowTimer = null;
+    }
+  }
+
+  function lockSlideshow() {
+    slideshowLocked = true;
+    stopSlideshow();
+
+    if (heroVideoEl) {
+      try { heroVideoEl.pause(); } catch (_) {}
+      heroVideoEl.style.opacity = "0";
+      heroVideoEl.style.pointerEvents = "none";
+    }
+  }
+
   function pushBackgroundSlide(url) {
+    url = normalizeAssetPath(url);
     if (!bgContainer || !url) return;
+
+    bgContainer.querySelectorAll(".slide").forEach(old => {
+      old.style.transition = `opacity ${FADE_MS}ms ease`;
+      old.style.opacity = "0";
+    });
+
     const slide = document.createElement("div");
     slide.className = "slide";
     slide.style.backgroundImage = `url('${url}')`;
+    slide.style.opacity = "0";
+    slide.style.transform = "scale(1.02)";
+    slide.style.transition = `opacity ${FADE_MS}ms ease, transform ${SLIDESHOW_MS}ms ease`;
+
     bgContainer.appendChild(slide);
 
-    // Trigger transition
-    // eslint-disable-next-line no-unused-expressions
-    slide.offsetWidth;
-    slide.classList.add("active");
+    requestAnimationFrame(() => {
+      slide.classList.add("active");
+      slide.style.opacity = "1";
+      slide.style.transform = `scale(${ZOOM_TARGET})`;
+    });
 
-    // Cleanup old slides
     setTimeout(() => {
-      while (bgContainer.children.length > 2) bgContainer.removeChild(bgContainer.firstChild);
-      if (bgContainer.children.length > 1) bgContainer.removeChild(bgContainer.firstChild);
-    }, 900);
+      const slides = bgContainer.querySelectorAll(".slide");
+      if (slides.length > 1) {
+        for (let i = 0; i < slides.length - 1; i++) slides[i].remove();
+      }
+    }, FADE_MS + 60);
+  }
+
+  function setSlideshowImages(newImages, { restart = true } = {}) {
+    slideshowImages = (newImages || []).map(normalizeAssetPath).filter(Boolean);
+    slideshowIndex = 0;
+
+    if (slideshowLocked) return;
+    if (!heroVideoFinished && heroVideoEl) return;
+    if (restart) startSlideshow();
+  }
+
+  function startSlideshow() {
+    stopSlideshow();
+    if (slideshowLocked) return;
+    if (!slideshowImages || slideshowImages.length === 0) return;
+
+    if (slideshowImages.length === 1) {
+      pushBackgroundSlide(slideshowImages[0]);
+      return;
+    }
+
+    pushBackgroundSlide(slideshowImages[0]);
+    slideshowIndex = 0;
+
+    slideshowTimer = setInterval(() => {
+      if (slideshowLocked) { stopSlideshow(); return; }
+
+      const nextIndex = (slideshowIndex + 1) % slideshowImages.length;
+
+      if (nextIndex === 0 && heroEntry && heroEntry.Tipo === "video" && heroEntry.Src) {
+        stopSlideshow();
+        const firstImg = slideshowImages[0];
+
+        playHeroVideoOnce({
+          src: heroEntry.Src,
+          poster: heroEntry.Poster || firstImg,
+          firstProductImage: firstImg
+        });
+        return;
+      }
+
+      slideshowIndex = nextIndex;
+      pushBackgroundSlide(slideshowImages[slideshowIndex]);
+    }, SLIDESHOW_MS);
+  }
+
+  function removeHeroVideo() {
+    if (!heroVideoEl) return;
+    try { heroVideoEl.pause(); } catch (_) {}
+    heroVideoEl.remove();
+    heroVideoEl = null;
+  }
+
+  function playHeroVideoOnce({ src, poster, firstProductImage }) {
+    if (!bgContainer || !src) return false;
+    if (slideshowLocked) return false;
+
+    removeHeroVideo();
+    heroVideoCrossfaded = false;
+    heroVideoFinished = false;
+
+    heroVideoEl = document.createElement("video");
+    heroVideoEl.src = normalizeAssetPath(src);
+    heroVideoEl.poster = normalizeAssetPath(poster || firstProductImage || "");
+    heroVideoEl.muted = true;
+    heroVideoEl.playsInline = true;
+    heroVideoEl.autoplay = true;
+    heroVideoEl.loop = false;
+    heroVideoEl.preload = "auto";
+
+    heroVideoEl.style.position = "absolute";
+    heroVideoEl.style.inset = "0";
+    heroVideoEl.style.width = "100%";
+    heroVideoEl.style.height = "100%";
+    heroVideoEl.style.objectFit = "cover";
+    heroVideoEl.style.zIndex = "0";
+    heroVideoEl.style.opacity = "1";
+    heroVideoEl.style.transition = `opacity ${FADE_MS}ms ease`;
+    heroVideoEl.style.pointerEvents = "none";
+
+    bgContainer.prepend(heroVideoEl);
+
+    heroVideoEl.play().catch(() => {});
+
+    heroVideoEl.addEventListener("timeupdate", () => {
+      if (heroVideoCrossfaded) return;
+      const d = heroVideoEl.duration;
+      const t = heroVideoEl.currentTime;
+      if (!Number.isFinite(d) || d <= 0) return;
+
+      if ((d - t) <= 1.0) {
+        heroVideoCrossfaded = true;
+
+        if (firstProductImage) pushBackgroundSlide(firstProductImage);
+        heroVideoEl.style.opacity = "0";
+      }
+    });
+
+    heroVideoEl.addEventListener("ended", () => {
+      heroVideoFinished = true;
+      removeHeroVideo();
+      if (!slideshowLocked) startSlideshow();
+    });
+
+    return true;
+  }
+
+  function applyHeroOrFallback(firstProductImage) {
+    const fallbackImage = normalizeAssetPath(firstProductImage || "");
+
+    if (heroEntry && heroEntry.Tipo === "video" && heroEntry.Src) {
+      const ok = playHeroVideoOnce({
+        src: heroEntry.Src,
+        poster: heroEntry.Poster || fallbackImage,
+        firstProductImage: fallbackImage
+      });
+      if (ok) return;
+    }
+
+    const heroImg = heroEntry
+      ? (heroEntry.Src || heroEntry.Poster || fallbackImage)
+      : fallbackImage;
+
+    if (heroImg) pushBackgroundSlide(heroImg);
+
+    heroVideoFinished = true;
+    if (!slideshowLocked) startSlideshow();
   }
 
   // ---------- Rendering: tags ----------
@@ -246,11 +457,8 @@
     const values = [];
     cols.forEach(c => {
       const u = uniq(modelRows.map(r => String(r[c] || "").trim()));
-      // si hay varios, los ponemos todos (máx 2 por columna para no saturar)
       u.slice(0, 2).forEach(v => values.push(v));
     });
-
-    if (!values.length) return;
 
     values.forEach(v => {
       const s = document.createElement("span");
@@ -269,11 +477,10 @@
 
     modelSelectorEl = document.createElement("div");
     modelSelectorEl.id = "modelSelector";
-    modelSelectorEl.className = "meta-tags"; // reutiliza layout de tags
+    modelSelectorEl.className = "meta-tags";
     modelSelectorEl.style.marginTop = "10px";
     modelSelectorEl.style.marginBottom = "10px";
 
-    // Inserta justo antes de metaTags, para que quede en la columna de info
     const parent = containerAfterEl?.parentElement;
     if (parent && containerAfterEl) {
       parent.insertBefore(modelSelectorEl, containerAfterEl);
@@ -298,7 +505,6 @@
     sel.innerHTML = "";
 
     if (models.length <= 1) {
-      // Si solo hay 1 modelo, no mostramos selector
       sel.style.display = "none";
       currentModel = models[0] || "";
       return;
@@ -318,16 +524,13 @@
     setActiveModelChip();
   }
 
-  // ---------- Colors ----------
+  // ---------- Colors (miniaturas) ----------
   function renderColorsForModel(modelRows) {
-    if (!colorList) return;
+    if (!colorList) return [];
 
-    // Agrupar por color (Color_ok) dentro del modelo
     const byColor = new Map();
     for (const r of modelRows) {
       const colorName = String(r["Color_ok"] || r["Color"] || "").trim() || "—";
-      // nos quedamos con la fila "mejor" para representar ese color:
-      // si hay varias, preferimos la de mayor area (suele ser mejor preview)
       const prev = byColor.get(colorName);
       if (!prev) {
         byColor.set(colorName, r);
@@ -338,74 +541,34 @@
       }
     }
 
-    // Construir array de colores con Imagen_web
     const colorsArr = Array.from(byColor.entries()).map(([name, r]) => ({
       name,
-      texture: String(r["Imagen_web"] || "").trim(),
+      texture: normalizeAssetPath(String(r["Imagen_web"] || "").trim()),
     })).filter(c => c.texture);
 
-    // Render
     colorList.innerHTML = "";
+
     colorsArr.forEach((color, index) => {
       const btn = document.createElement("div");
       btn.className = "color-btn";
       btn.dataset.index = String(index);
-      btn.innerHTML = `<img src="${color.texture}" alt="${color.name}"><span>${color.name}</span>`;
-      btn.addEventListener("click", () => changeTexture(colorsArr, index));
+      btn.innerHTML = `<img src="${color.texture}" alt="${escapeHtml(color.name)}"><span>${escapeHtml(color.name)}</span>`;
+
+      btn.addEventListener("click", () => {
+        lockSlideshow();
+        changeTexture(colorsArr, index);
+      });
+
       colorList.appendChild(btn);
     });
 
-    // Selección por defecto
-    if (colorsArr.length) {
-      changeTexture(colorsArr, 0);
-    } else {
-      // Sin texturas: no tocamos el fondo
-    }
-
-    // Drag/scroll táctil (como en tu lista de colores)
-    let isDown = false;
-    let startX = 0;
-    let scrollLeft = 0;
-    let isDragging = false;
-
-    const onDown = (clientX) => {
-      isDown = true;
-      isDragging = false;
-      startX = clientX - colorList.offsetLeft;
-      scrollLeft = colorList.scrollLeft;
-    };
-    const onMove = (clientX) => {
-      if (!isDown) return;
-      isDragging = true;
-      const x = clientX - colorList.offsetLeft;
-      const walk = (x - startX) * 1.3;
-      colorList.scrollLeft = scrollLeft - walk;
-    };
-    const onUp = () => { isDown = false; };
-
-    colorList.onmousedown = (e) => { onDown(e.pageX); };
-    colorList.onmousemove = (e) => { e.preventDefault(); onMove(e.pageX); };
-    colorList.onmouseup = onUp;
-    colorList.onmouseleave = onUp;
-
-    // Touch
-    colorList.ontouchstart = (e) => { onDown(e.touches[0].pageX); };
-    colorList.ontouchmove = (e) => { onMove(e.touches[0].pageX); };
-    colorList.ontouchend = onUp;
-
-    // Evitar click accidental tras drag
-    colorList.addEventListener("click", (e) => {
-      if (!isDragging) return;
-      e.preventDefault();
-      e.stopPropagation();
-    }, true);
+    return colorsArr.map(c => c.texture);
   }
 
   function changeTexture(colorsArr, idx) {
     const chosen = colorsArr[idx];
     if (!chosen) return;
 
-    // Active state
     document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
     const btn = colorList?.querySelector(`.color-btn[data-index="${idx}"]`);
     if (btn) btn.classList.add("active");
@@ -415,7 +578,6 @@
 
   // ---------- Formatos ----------
   function buildFormats(modelRows) {
-    // Dedupe por Medida (si no existe, por Ancho+Alto)
     const map = new Map();
 
     for (const r of modelRows) {
@@ -434,14 +596,11 @@
       if (!entry) {
         map.set(key, { label: key, w: W, h: H, area: Number.isFinite(area) ? area : (W * H) });
       } else {
-        // si por algún motivo cambia el área, nos quedamos con el mayor
         if (Number.isFinite(area) && (!Number.isFinite(entry.area) || area > entry.area)) entry.area = area;
       }
     }
 
-    let formats = Array.from(map.values());
-
-    // Separar cuadrados / rectangulares
+    const formats = Array.from(map.values());
     const squares = [];
     const rects = [];
 
@@ -450,7 +609,6 @@
       (isSquare ? squares : rects).push(f);
     });
 
-    // Orden: área desc
     squares.sort((a, b) => (b.area || 0) - (a.area || 0));
     rects.sort((a, b) => (b.area || 0) - (a.area || 0));
 
@@ -460,13 +618,8 @@
   function renderFormats(modelRows) {
     const formats = buildFormats(modelRows);
 
-    if (formatsTitle) {
-      formatsTitle.textContent = serieParam ? `FORMATOS ${serieParam}` : "FORMATOS";
-    }
-
-    if (formatsSummary) {
-      formatsSummary.textContent = formats.map(f => f.label).slice(0, 4).join(", ") + (formats.length > 4 ? "…" : "");
-    }
+    if (formatsTitle) formatsTitle.textContent = serieParam ? `FORMATOS ${serieParam}` : "FORMATOS";
+    if (formatsSummary) formatsSummary.textContent = formats.map(f => f.label).slice(0, 4).join(", ") + (formats.length > 4 ? "…" : "");
 
     if (!formatsWrapper) return;
     formatsWrapper.innerHTML = "";
@@ -476,7 +629,6 @@
       return;
     }
 
-    // Escala visual (como tu ejemplo)
     const maxDim = Math.max(...formats.map(f => Math.max(f.w || 0, f.h || 0, 0)), 120);
     const maxPx = 180;
     const scale = maxPx / (maxDim || 120);
@@ -498,16 +650,13 @@
     });
   }
 
-  // ---------- Técnicos / acabados ----------
+  // ---------- Técnicos ----------
   function renderFinishes(modelRows) {
     if (!finishesBody) return;
     finishesBody.innerHTML = "";
 
     const finishes = uniq(modelRows.map(r => String(r["Acabado_pieza_web"] || "").trim()));
-    if (!finishes.length) return;
-
     finishes.forEach(f => {
-      // representante: primera fila que tenga ese acabado
       const r = modelRows.find(x => String(x["Acabado_pieza_web"] || "").trim() === f) || modelRows[0];
 
       const din = String(r?.["Deslizamiento_DIN_51130"] || "").trim() || "—";
@@ -517,12 +666,11 @@
                || "—";
 
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${f}</td><td>${din || "—"}</td><td>${cte || "—"}</td>`;
+      tr.innerHTML = `<td>${escapeHtml(f)}</td><td>${escapeHtml(din)}</td><td>${escapeHtml(cte)}</td>`;
       finishesBody.appendChild(tr);
     });
 
     if (techSummary) {
-      // Resumen corto: acabados + din/cte si hay valores
       const first = modelRows[0] || {};
       const din = String(first["Deslizamiento_DIN_51130"] || "").trim();
       const cte = String(first["UNE_41901:2017_EX"] || "").trim();
@@ -539,11 +687,9 @@
     const packingList = document.querySelector(".packing-list");
     if (!packingList) return;
 
-    // Mantener el H3, reemplazar el resto
     const h3 = packingList.querySelector("h3");
     packingList.innerHTML = "";
     if (h3) packingList.appendChild(h3);
-
     if (h3) h3.textContent = "PACKING";
 
     const map = new Map();
@@ -556,8 +702,6 @@
     }
 
     const entries = Array.from(map.values());
-
-    // Orden por área desc
     entries.sort(byNumericFieldDesc("area"));
 
     if (!entries.length) {
@@ -575,76 +719,133 @@
 
       const row = document.createElement("div");
       row.className = "packing-row";
-      row.innerHTML = `<span>${medida}</span><span>${pz}</span><span>${m2}</span>`;
+      row.innerHTML = `<span>${escapeHtml(medida)}</span><span>${escapeHtml(pz)}</span><span>${escapeHtml(m2)}</span>`;
       packingList.appendChild(row);
     });
   }
 
-  // ---------- Cinema / Ambientes / Hero ----------
-  let heroEntry = null;
-  let ambienceEntries = [];
+  // ---------- Cinema: SOLO AMBIENTES ----------
+  let cinemaIndex = 0;
 
-  function renderCinemaStrip() {
-    if (!cinemaStrip) return;
+  // ✅ Overlay de texto para ambientes (tipo + texto)
+  let cinemaCaptionEl = null;
+
+  function ensureCinemaCaption() {
+    if (cinemaCaptionEl) return cinemaCaptionEl;
+
+    cinemaCaptionEl = document.createElement("div");
+    cinemaCaptionEl.id = "cinemaCaption";
+
+    cinemaCaptionEl.style.position = "absolute";
+    cinemaCaptionEl.style.left = "22px";
+    cinemaCaptionEl.style.bottom = "90px";
+    cinemaCaptionEl.style.maxWidth = "60%";
+    cinemaCaptionEl.style.padding = "14px 16px";
+    cinemaCaptionEl.style.borderRadius = "14px";
+    cinemaCaptionEl.style.background = "rgba(0,0,0,0.45)";
+    cinemaCaptionEl.style.backdropFilter = "blur(6px)";
+    cinemaCaptionEl.style.color = "#fff";
+    cinemaCaptionEl.style.pointerEvents = "none";
+    cinemaCaptionEl.style.display = "none";
+
+    if (cinemaViewer) {
+      if (!cinemaViewer.style.position) cinemaViewer.style.position = "relative";
+      cinemaViewer.appendChild(cinemaCaptionEl);
+    }
+
+    return cinemaCaptionEl;
+  }
+
+  function updateCinemaCaptionByIndex(idx) {
+    if (!cinemaViewer) return;
+    const cap = ensureCinemaCaption();
+
+    const imgs = cinemaViewer.querySelectorAll(".cinema-image");
+    const img = imgs[idx];
+
+    const tipo = (img?.dataset?.tipo || "").trim();
+    const texto = (img?.dataset?.texto || "").trim();
+
+    if (!tipo && !texto) {
+      cap.style.display = "none";
+      cap.innerHTML = "";
+      return;
+    }
+
+    cap.style.display = "block";
+    cap.innerHTML = `
+      <div style="font-weight:800; font-size:18px; margin-bottom:6px; letter-spacing:.3px;">
+        ${escapeHtml(tipo)}
+      </div>
+      <div style="font-size:16px; line-height:1.25; opacity:.95;">
+        ${escapeHtml(texto)}
+      </div>
+    `;
+  }
+
+  function setActiveCinema(idx) {
+    cinemaIndex = idx;
+
+    const imgs = cinemaViewer ? cinemaViewer.querySelectorAll(".cinema-image") : [];
+    const thumbs = cinemaStrip ? cinemaStrip.querySelectorAll(".strip-thumb") : [];
+
+    imgs.forEach((el, i) => el.classList.toggle("active", i === idx));
+    thumbs.forEach((el, i) => el.classList.toggle("active", i === idx));
+
+    updateCinemaCaptionByIndex(idx);
+  }
+
+  function renderCinemaAmbientes() {
+    if (!cinemaStrip || !cinemaViewer) return;
+
     cinemaStrip.innerHTML = "";
+    cinemaViewer.innerHTML = "";
 
-    const items = [];
+    const entries = (ambienceEntries || [])
+      .map(a => ({
+        src: normalizeAssetPath(a.img),
+        tipo: String(a.tipo || a.Tipo || "").trim(),
+        texto: String(a.texto || a.Texto || "").trim(),
+      }))
+      .filter(e => e.src);
 
-    if (heroEntry) items.push({ kind: heroEntry.Tipo === "video" ? "video" : "image", src: heroEntry.Src, poster: heroEntry.Poster });
-    ambienceEntries.forEach(a => items.push({ kind: "image", src: a.img, poster: a.img, texto: a.texto || "", tipo: a.tipo || "" }));
-
-    if (!items.length) {
+    if (!entries.length) {
+      cinemaViewer.innerHTML =
+        `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;opacity:.7;font-size:18px;">
+          No hay ambientes disponibles.
+        </div>`;
       cinemaStrip.innerHTML = `<div style="opacity:.7; padding:10px;">No hay ambientes disponibles.</div>`;
       return;
     }
 
-    items.forEach((it, i) => {
-      const thumb = document.createElement("div");
-      thumb.className = "cinema-thumb";
-      thumb.style.backgroundImage = `url('${it.poster || it.src}')`;
-      thumb.title = it.kind === "video" ? "Vídeo" : "";
-      thumb.addEventListener("click", () => renderCinemaViewer(it));
-      cinemaStrip.appendChild(thumb);
-
-      if (i === 0) renderCinemaViewer(it);
-    });
-  }
-
-  function renderCinemaViewer(item) {
-    if (!cinemaViewer) return;
-    cinemaViewer.innerHTML = "";
-
-    if (item.kind === "video") {
-      const v = document.createElement("video");
-      v.src = item.src;
-      v.controls = true;
-      v.autoplay = String(heroEntry?.Autoplay || "1") === "1";
-      v.loop = String(heroEntry?.Loop || "1") === "1";
-      v.muted = String(heroEntry?.Muted || "1") === "1";
-      v.style.width = "100%";
-      v.style.height = "100%";
-      v.style.objectFit = "contain";
-      cinemaViewer.appendChild(v);
-    } else {
-      const img = document.createElement("img");
-      img.src = item.src;
-      img.alt = "";
-      img.style.width = "100%";
-      img.style.height = "100%";
-      img.style.objectFit = "contain";
+    entries.forEach((e, i) => {
+      const img = document.createElement("div");
+      img.className = "cinema-image";
+      img.style.backgroundImage = `url('${e.src}')`;
+      img.dataset.tipo = e.tipo || "";
+      img.dataset.texto = e.texto || "";
+      if (i === 0) img.classList.add("active");
       cinemaViewer.appendChild(img);
-    }
+    });
+
+    entries.forEach((e, i) => {
+      const th = document.createElement("div");
+      th.className = "strip-thumb";
+      th.style.backgroundImage = `url('${e.src}')`;
+      if (i === 0) th.classList.add("active");
+      th.addEventListener("click", () => setActiveCinema(i));
+      cinemaStrip.appendChild(th);
+    });
+
+    setActiveCinema(0);
   }
 
   // ---------- Main ----------
   async function loadCatalogRows() {
-    // Si existe CXData (de js/data.js), reutilizamos cache y parser
     if (globalThis.CXData && typeof globalThis.CXData.loadCatalogo === "function") {
       return await globalThis.CXData.loadCatalogo("data/catalogo.csv");
     }
-    // Fallback (si no se cargó data.js)
-    const res = await fetch("data/catalogo.csv", { cache: "no-store" });
-    const txt = await res.text();
+    const txt = await fetchTextWithEncodingFallback("data/catalogo.csv");
     return parseCSV(txt, ";");
   }
 
@@ -672,12 +873,13 @@
   }
 
   async function loadOptionals() {
-    // Textos
     const textos = await fetchCSVOptional("data/series_textos.csv");
     const hero = await fetchCSVOptional("data/series_hero.csv");
-    const amb = await fetchCSVOptional("data/ambientes.csv");
 
-    // Map textos: match por colección+serie
+    // Intenta ambos nombres (por si existe ambientes_.csv)
+    let amb = await fetchCSVOptional("data/ambientes.csv");
+    if (!amb.length) amb = await fetchCSVOptional("data/ambientes_.csv");
+
     const colKey = normalizeKey(coleccionParam);
     const serieKey = normalizeKey(serieParam);
 
@@ -685,27 +887,41 @@
     const subtitle = t ? String(t["Subtitulo"] || "").trim() : "";
     const description = t ? String(t["Descripcion"] || "").trim() : "";
 
-    // Hero: match por serie
     const h = hero.find(r => normalizeKey(r["Serie_web"]) === serieKey);
-    heroEntry = h
-      ? {
-          Tipo: String(h["Tipo"] || "").trim().toLowerCase(),
-          Src: String(h["Src"] || "").trim(),
-          Poster: String(h["Poster"] || "").trim(),
-          Autoplay: String(h["Autoplay"] || "").trim(),
-          Loop: String(h["Loop"] || "").trim(),
-          Muted: String(h["Muted"] || "").trim(),
-        }
-      : null;
+    heroEntry = h ? (() => {
+      let tipo = String(h["Tipo"] || "").trim().toLowerCase();
+      let src = normalizeAssetPath(h["Src"]);
+      let poster = normalizeAssetPath(h["Poster"]);
 
-    // Ambientes: match por serie
+      if (tipo === "video") {
+        if (!poster && src) poster = src;
+        if (!src && poster) {
+          tipo = "image";
+          src = poster;
+        }
+      } else {
+        if (!src && poster) src = poster;
+        if (!poster && src) poster = src;
+      }
+
+      return {
+        Tipo: tipo,
+        Src: src,
+        Poster: poster,
+        Autoplay: String(h["Autoplay"] || "").trim(),
+        Loop: String(h["Loop"] || "").trim(),
+        Muted: String(h["Muted"] || "").trim(),
+      };
+    })() : null;
+
+    // ✅ Lee tipo/texto con tolerancia a mayúsculas/minúsculas
     ambienceEntries = amb
       .filter(r => normalizeKey(r["Serie_web"]) === serieKey)
       .map(r => ({
-        img: String(r["img"] || "").trim(),
-        orden: toNumber(r["orden"]),
-        tipo: String(r["tipo"] || "").trim(),
-        texto: String(r["texto"] || "").trim(),
+        img: String(r["img"] || r["IMG"] || r["Img"] || "").trim(),
+        orden: toNumber(r["orden"] || r["Orden"] || r["ORDEN"]),
+        tipo: String(r["tipo"] || r["Tipo"] || r["TIPO"] || "").trim(),
+        texto: String(r["texto"] || r["Texto"] || r["TEXTO"] || "").trim(),
       }))
       .filter(a => a.img);
 
@@ -715,67 +931,55 @@
   }
 
   function applyHeaderText({ subtitle, description }, mainRows) {
-    // Colección en cabecera
     const coll = coleccionParam || String(mainRows?.[0]?.["Coleccion_web"] || "").trim();
     if (logoEl) logoEl.textContent = coll ? `COLECCIÓN ${coll}` : "COLECCIÓN";
 
-    // Título serie
     safeText(titleEl, serieParam || String(mainRows?.[0]?.["Serie_web"] || "").trim() || "SERIE");
 
-    // Subtítulo: si existe en complementario, usamos; si no, Desc._Familia_web del CSV
     const fallbackSubtitle = String(mainRows?.[0]?.["Desc._Familia_web"] || "").trim();
-    // Si en tu diseño quieres subtítulo fijo, aquí se podría fijar.
-    // Por ahora, lo dejamos en la descripción (línea 1) si existe.
-    // (No hay ID específico de subtítulo en HTML, así que lo incorporamos a la descripción si viene.)
+    const mainFallbackDesc =
+      String(mainRows?.[0]?.["Desc._Serie_promo"] || "").trim()
+      || String(mainRows?.[0]?.["Desc._Familia_web"] || "").trim()
+      || String(mainRows?.[0]?.["Efecto_web"] || "").trim();
 
-    const mainFallbackDesc = pickFirstNonEmpty(mainRows?.[0], ["Desc._Serie_promo", "Desc._Familia_web", "Efecto_web"]);
     const finalDesc = description || mainFallbackDesc || "";
+    const st = subtitle || fallbackSubtitle;
 
-    // Si hay subtítulo, lo anteponemos en la descripción separándolo con un salto de línea visual mínimo
-    if (subtitle || fallbackSubtitle) {
-      const st = subtitle || fallbackSubtitle;
-      descEl.innerHTML = st ? `<span style="opacity:.85; letter-spacing:1px;">${escapeHtml(st)}</span><br>${escapeHtml(finalDesc)}` : escapeHtml(finalDesc);
+    if (st) {
+      const stHtml = `<span style="opacity:.92; font-weight:700; font-size:1.08em; letter-spacing:0.5px;">${escapeHtml(st)}</span>`;
+      const descHtml = finalDesc ? `<span style="opacity:.92;">${escapeHtml(finalDesc)}</span>` : "";
+      descEl.innerHTML = descHtml ? `${stHtml}<br>${descHtml}` : stHtml;
     } else {
       safeText(descEl, finalDesc);
     }
   }
 
-  function escapeHtml(s) {
-    return String(s ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-  }
-
-  function applyHeroBackgroundFallback(mainRows) {
-    // Si hay hero image, úsala de fondo inicial; si no, usa la primera Imagen_web disponible del primer modelo.
-    const heroImg = heroEntry && heroEntry.Tipo !== "video" ? heroEntry.Src : (heroEntry?.Poster || "");
-    if (heroImg) {
-      pushBackgroundSlide(heroImg);
-      return;
-    }
-
-    const firstImg = String(mainRows?.[0]?.["Imagen_web"] || "").trim();
-    if (firstImg) pushBackgroundSlide(firstImg);
-  }
-
   function selectModel(modelName, serieRows) {
     currentModel = modelName;
-
-    // Filtra por modelo
     const modelRows = serieRows.filter(r => String(r["Nombre"] || "").trim() === modelName);
 
     setActiveModelChip();
-
-    // Render por modelo
     renderTags(modelRows);
-    renderColorsForModel(modelRows);
+
+    const imagesForHeader = renderColorsForModel(modelRows);
+
     renderFormats(modelRows);
     renderFinishes(modelRows);
     renderPacking(modelRows);
+
+    const firstImg = imagesForHeader[0] || normalizeAssetPath(String(modelRows[0]?.["Imagen_web"] || "").trim());
+
+    if (!headerInitialized) {
+      headerInitialized = true;
+      setSlideshowImages(imagesForHeader.length ? imagesForHeader : (firstImg ? [firstImg] : []), { restart: false });
+      applyHeroOrFallback(firstImg);
+    } else {
+      setSlideshowImages(imagesForHeader.length ? imagesForHeader : (firstImg ? [firstImg] : []), { restart: true });
+      if (slideshowLocked && firstImg) pushBackgroundSlide(firstImg);
+    }
   }
+
+  let headerInitialized = false;
 
   async function init() {
     if (!serieParam) {
@@ -793,45 +997,19 @@
       return;
     }
 
-    // Optionals
     const opt = await loadOptionals();
     applyHeaderText(opt, serieRows);
 
-    // Fondo inicial
-    applyHeroBackgroundFallback(serieRows);
-
-    // Modelos únicos dentro de la serie
     const models = sortModels(uniq(serieRows.map(r => String(r["Nombre"] || "").trim()).filter(Boolean)));
-
-    // Render selector y seleccionar primero
     renderModelSelector(models, (m) => selectModel(m, serieRows));
 
     const initial = models[0] || "";
     if (initial) selectModel(initial, serieRows);
 
-    // Cinema strip (hero + ambientes)
-    renderCinemaStrip();
+    // Prepara la galería (pero se re-renderiza al abrir)
+    renderCinemaAmbientes();
   }
 
-  // Limpieza UI automática: opcional (si existe el botón MOSTRAR INFORMACIÓN)
-  // Mantiene experiencia: tras inactividad se oculta UI; tocar muestra.
-  (function setupAutoHideUI() {
-    let t = null;
-    const hideAfterMs = 12000;
-
-    function reset() {
-      if (t) clearTimeout(t);
-      document.body.classList.remove("ui-hidden");
-      t = setTimeout(() => document.body.classList.add("ui-hidden"), hideAfterMs);
-    }
-
-    ["mousemove", "mousedown", "touchstart", "keydown"].forEach(evt =>
-      document.addEventListener(evt, reset, { passive: true })
-    );
-    reset();
-  })();
-
-  // Arranque
   init().catch(err => {
     console.error(err);
     safeText(titleEl, "ERROR");
